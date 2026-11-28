@@ -25,10 +25,12 @@ li button{width:auto;margin:0;padding:6px 10px;background:#fee2e2;color:#b91c1c}
 </style>
 </head>
 <body>
-<header><small>Sisa uang bulan ini</small><h1 id="sisa">Rp0</h1></header>
+<header><small>Sisa uang periode ini</small><h1 id="sisa">Rp0</h1></header>
 <main>
 <div class="card">
-  <label>Lihat bulan <input type="month" id="bulan"></label>
+  <label>Salah satu tanggal gajian <input type="date" id="acuan"></label>
+  <div class="row"><button type="button" class="alt" id="lalu">&lsaquo; Sebelumnya</button><button type="button" class="alt" id="lanjut">Berikutnya &rsaquo;</button></div>
+  <p><b id="periode"></b><br><small id="gajian"></small></p>
   <div class="row"><span>Pemasukan</span><b class="in" id="masuk"></b></div>
   <div class="row"><span>Pengeluaran</span><b class="out" id="keluar"></b></div>
   <div class="row"><span>Pengeluaran hari ini</span><b class="out" id="hariIni"></b></div>
@@ -67,6 +69,14 @@ const hariLokal = () => {
   return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 };
 
+// Periode gaji 14 hari, dihitung dari satu tanggal gajian
+const KUNCI_ACUAN = 'dompetku-acuan';
+const nomorHari = t => Date.parse(t) / 86400000;
+const keTanggal = n => new Date(n * 86400000).toISOString().slice(0, 10);
+const indah = t => new Date(t).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+const awalPeriode = (tgl, acuan) => nomorHari(acuan) + Math.floor((nomorHari(tgl) - nomorHari(acuan)) / 14) * 14;
+let geser = 0; // 0 = periode sekarang
+
 let data = [];
 try { data = JSON.parse(localStorage.getItem(KUNCI)) || []; } catch (e) {}
 
@@ -93,8 +103,11 @@ function isiKategori() {
 }
 
 function tampil() {
-  const bulan = $('bulan').value;
-  const list = data.filter(t => t.tanggal.startsWith(bulan))
+  const awal = awalPeriode(hariLokal(), $('acuan').value) + geser * 14;
+  const mulai = keTanggal(awal), akhir = keTanggal(awal + 13);
+  $('periode').textContent = indah(mulai) + ' - ' + indah(akhir);
+  $('gajian').textContent = 'Gajian berikutnya setelah periode ini: ' + indah(keTanggal(awal + 14));
+  const list = data.filter(t => t.tanggal >= mulai && t.tanggal <= akhir)
     .sort((a, b) => b.tanggal.localeCompare(a.tanggal) || b.id - a.id);
   const total = arr => arr.reduce((s, t) => s + t.jumlah, 0);
   const masuk = total(list.filter(t => t.jenis === 'masuk'));
@@ -136,7 +149,7 @@ $('form').onsubmit = e => {
   data.push({ id: Date.now(), jenis: $('jenis').value, jumlah, kategori: $('kategori').value,
     ket: $('ket').value.trim(), tanggal: $('tanggal').value });
   simpan();
-  $('bulan').value = $('tanggal').value.slice(0, 7);
+  geser = (awalPeriode($('tanggal').value, $('acuan').value) - awalPeriode(hariLokal(), $('acuan').value)) / 14;
   $('jumlah').value = $('ket').value = '';
   tampil();
 };
@@ -159,9 +172,19 @@ $('impor').onchange = async e => {
 };
 
 $('jenis').onchange = isiKategori;
-$('bulan').onchange = tampil;
+$('lalu').onclick = () => { geser--; tampil(); };
+$('lanjut').onclick = () => { geser++; tampil(); };
+$('acuan').onchange = () => {
+  if (!$('acuan').value) $('acuan').value = hariLokal();
+  try { localStorage.setItem(KUNCI_ACUAN, $('acuan').value); } catch (e) {}
+  geser = 0; tampil();
+};
 $('tanggal').value = hariLokal();
-$('bulan').value = hariLokal().slice(0, 7);
+// Awalnya pakai tanggal gaji terakhir yang tercatat, kalau belum ada pakai hari ini
+let acuan = null;
+try { acuan = localStorage.getItem(KUNCI_ACUAN); } catch (e) {}
+$('acuan').value = acuan || data.filter(t => t.kategori === 'Gaji').map(t => t.tanggal).sort().pop() || hariLokal();
+if (!acuan) try { localStorage.setItem(KUNCI_ACUAN, $('acuan').value); } catch (e) {}
 isiKategori();
 tampil();
 
