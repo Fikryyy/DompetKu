@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0f766e">
+<link rel="manifest" href="manifest.json">
+<title>DompetKu</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,sans-serif;background:#f1f5f4;color:#17211f}
+header{background:#0f766e;color:#fff;padding:16px}
+header small{opacity:.85}
+header h1{margin:4px 0 0;font-size:2rem}
+main{max-width:520px;margin:auto;padding:12px 16px 40px}
+.card{background:#fff;border-radius:14px;padding:14px;margin-bottom:12px}
+.row{display:flex;gap:8px;justify-content:space-between;align-items:center}
+input,select,button{font:inherit;width:100%;padding:11px;margin-top:8px;border-radius:10px;border:1px solid #c7d2d0;background:#fff;color:inherit}
+button{background:#0f766e;color:#fff;border:0;font-weight:600}
+button.alt{background:#e2ecea;color:#0f766e}
+.in{color:#15803d}.out{color:#b91c1c}
+ul{list-style:none;padding:0;margin:0}
+li{padding:10px 0;border-bottom:1px solid #eee}
+li button{width:auto;margin:0;padding:6px 10px;background:#fee2e2;color:#b91c1c}
+</style>
+</head>
+<body>
+<header><small>Sisa uang bulan ini</small><h1 id="sisa">Rp0</h1></header>
+<main>
+<div class="card">
+  <label>Lihat bulan <input type="month" id="bulan"></label>
+  <div class="row"><span>Pemasukan</span><b class="in" id="masuk"></b></div>
+  <div class="row"><span>Pengeluaran</span><b class="out" id="keluar"></b></div>
+  <div class="row"><span>Pengeluaran hari ini</span><b class="out" id="hariIni"></b></div>
+</div>
+
+<form class="card" id="form">
+  <b>Catat transaksi</b>
+  <select id="jenis"><option value="keluar">Pengeluaran</option><option value="masuk">Gaji / Pemasukan</option></select>
+  <input id="jumlah" inputmode="numeric" placeholder="Jumlah (Rp)" required>
+  <select id="kategori"></select>
+  <input id="ket" placeholder="Keterangan (boleh kosong)">
+  <input type="date" id="tanggal" required>
+  <button>Simpan</button>
+</form>
+
+<div class="card"><b>Pengeluaran per kategori</b><div id="rekap"></div></div>
+<div class="card"><b>Riwayat</b><ul id="daftar"></ul></div>
+
+<div class="card">
+  <b>Cadangan data</b>
+  <button class="alt" id="ekspor">Unduh cadangan</button>
+  <label>Pulihkan dari file <input type="file" id="impor" accept=".json,application/json"></label>
+</div>
+</main>
+<script>
+const KUNCI = 'dompetku';
+const $ = id => document.getElementById(id);
+const KATEGORI = {
+  keluar: ['Makan', 'Transportasi', 'Belanja', 'Tagihan', 'Pulsa/Internet', 'Kesehatan', 'Hiburan', 'Tabungan', 'Lainnya'],
+  masuk: ['Gaji', 'Bonus', 'Usaha', 'Lainnya']
+};
+const rupiah = n => (n < 0 ? '-' : '') + 'Rp' + Math.abs(n).toLocaleString('id-ID');
+// Tanggal memakai jam HP, bukan UTC
+const hariLokal = () => {
+  const d = new Date();
+  return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+};
+
+let data = [];
+try { data = JSON.parse(localStorage.getItem(KUNCI)) || []; } catch (e) {}
+
+function simpan() {
+  try { localStorage.setItem(KUNCI, JSON.stringify(data)); }
+  catch (e) { alert('Data gagal disimpan di HP ini.'); }
+}
+
+function el(tag, teks, kelas) {
+  const e = document.createElement(tag);
+  e.textContent = teks;
+  if (kelas) e.className = kelas;
+  return e;
+}
+
+function baris(kiri, kanan) {
+  const d = el('div', '', 'row');
+  d.append(el('span', kiri), el('b', kanan));
+  return d;
+}
+
+function isiKategori() {
+  $('kategori').replaceChildren(...KATEGORI[$('jenis').value].map(k => el('option', k)));
+}
+
+function tampil() {
+  const bulan = $('bulan').value;
+  const list = data.filter(t => t.tanggal.startsWith(bulan))
+    .sort((a, b) => b.tanggal.localeCompare(a.tanggal) || b.id - a.id);
+  const total = arr => arr.reduce((s, t) => s + t.jumlah, 0);
+  const masuk = total(list.filter(t => t.jenis === 'masuk'));
+  const keluar = list.filter(t => t.jenis === 'keluar');
+
+  $('masuk').textContent = rupiah(masuk);
+  $('keluar').textContent = rupiah(total(keluar));
+  $('sisa').textContent = rupiah(masuk - total(keluar));
+  $('hariIni').textContent = rupiah(total(data.filter(t => t.jenis === 'keluar' && t.tanggal === hariLokal())));
+
+  const per = {};
+  keluar.forEach(t => per[t.kategori] = (per[t.kategori] || 0) + t.jumlah);
+  $('rekap').replaceChildren(...Object.entries(per).sort((a, b) => b[1] - a[1])
+    .map(([k, v]) => baris(k, rupiah(v))));
+
+  $('daftar').replaceChildren(...list.map(t => {
+    const li = el('li', '', 'row');
+    const info = el('div', '');
+    info.append(
+      el('div', t.kategori + (t.ket ? ' - ' + t.ket : '')),
+      el('small', t.tanggal + ' | '),
+      el('b', (t.jenis === 'masuk' ? '+' : '-') + rupiah(t.jumlah), t.jenis === 'masuk' ? 'in' : 'out'));
+    const hapus = el('button', 'Hapus');
+    hapus.onclick = () => {
+      if (!confirm('Hapus transaksi ini?')) return;
+      data = data.filter(x => x.id !== t.id);
+      simpan(); tampil();
+    };
+    li.append(info, hapus);
+    return li;
+  }));
+  if (!list.length) $('daftar').append(el('li', 'Belum ada catatan.'));
+}
+
+$('form').onsubmit = e => {
+  e.preventDefault();
+  const jumlah = Number($('jumlah').value.replace(/\D/g, ''));
+  if (!jumlah) return alert('Isi jumlah dengan angka.');
+  data.push({ id: Date.now(), jenis: $('jenis').value, jumlah, kategori: $('kategori').value,
+    ket: $('ket').value.trim(), tanggal: $('tanggal').value });
+  simpan();
+  $('bulan').value = $('tanggal').value.slice(0, 7);
+  $('jumlah').value = $('ket').value = '';
+  tampil();
+};
+
+$('ekspor').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
+  a.download = 'cadangan-dompetku-' + hariLokal() + '.json';
+  a.click();
+};
+
+$('impor').onchange = async e => {
+  try {
+    const isi = JSON.parse(await e.target.files[0].text());
+    const sah = Array.isArray(isi) && isi.every(t => typeof t.jumlah === 'number' && typeof t.tanggal === 'string');
+    if (!sah) throw new Error();
+    if (confirm('Ganti semua data sekarang dengan isi cadangan?')) { data = isi; simpan(); tampil(); }
+  } catch (err) { alert('File cadangan tidak valid.'); }
+  e.target.value = '';
+};
+
+$('jenis').onchange = isiKategori;
+$('bulan').onchange = tampil;
+$('tanggal').value = hariLokal();
+$('bulan').value = hariLokal().slice(0, 7);
+isiKategori();
+tampil();
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>
